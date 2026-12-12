@@ -1,5 +1,11 @@
 # 2027 SMoCo CAN Communication 
 
+## Overview of Implementation:
+
+The SMoCo CAN protocol essentially attempts to create a shared table between the SMoCo and its controller board containing all necessary parameters and telemetry for operation and control of the SMoCo. This method does require higher CAN line traffic in order to synchronize, but does so with the trade off of simplified and faster packet sending and receiving.
+
+img src="SMoCoDiagram.png" style="border-radius: 20px;"/>
+
 ## General Use Guidelines : 
 
 ### CAN Mode
