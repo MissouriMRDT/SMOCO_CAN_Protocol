@@ -1,5 +1,11 @@
 # 2027 SMoCo CAN Communication 
 
+## Overview of Implementation:
+
+The SMoCo CAN protocol essentially attempts to create a shared table between the SMoCo and its controller board containing all necessary parameters and telemetry for operation and control of the SMoCo. This method does require higher CAN line traffic in order to synchronize, but does so with the trade off of simplified and faster packet sending and receiving.
+
+<img src="SMoCoDiagram.png" style="border-radius: 20px;"/>
+
 ## General Use Guidelines : 
 
 ### CAN Mode
@@ -32,6 +38,17 @@ All CAN packet ID's are defined in relation to the predetermined CAN ID of the S
 *e.g.*
 ```c++
 canObj.id = 0xF0;
+```
+
+### Write Perms
+
+In many instances you do not want a parameter to be able to be overwritten. For example, on a controller board, such as armboard the SMOCO should not be able to set the PID of the arm board. To prevent issues such as these, all received packages are put through a write table check, which determines weather or not a given packet should be able to be written to from an external source. You can set this manually, with each bit corresponding to the corresponding packet in a mask format, however there are presets for on and off SMOCO boards that should be sufficient. This parameter is, similarly to the CAN mode set in the can.h folder:
+
+```c++
+#define ON_SMOCO_PERMS 0b111111111110
+#define OFF_SMOCO_PERMS 0b000000000001
+
+#define WRITE_PERMS OFF_SMOCO_PERMS
 ```
 
 ### Sending Packet Data
