@@ -1,0 +1,158 @@
+#include "can.h"
+
+/**
+  * @brief  Initialize the elements of CAN utilized by the motor controllers
+  * 		communication protocol.
+  * @note   CAN must be base initialized before utilizing this in order for can to be
+  * 		successfully utilized.
+  * @param  hcan, the CAN_HandleTypeDef that has already been initialized with the
+  * 		pregenerated stm initialization function.
+  * @retval none
+  */
+void initCan(CANObj* obj)
+{
+	INIT_PACKET_ORG(obj);//this is needed to write the data from the packets.
+
+#if CAN_MODE == CAN_MODE_FD
+	FDCAN_FilterTypeDef filter;
+
+	filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+	filter.FilterIndex = 0;
+	filter.FilterID1 = 0;//disable filtering for now.
+	filter.FilterID2 = 0;
+	filter.FilterType = FDCAN_FILTER_MASK;
+
+	HAL_FDCAN_ConfigFilter(obj->hcan, &filter);
+	HAL_FDCAN_Start(obj->hcan);//Restart/Start CAN.
+#else
+	CAN_FilterTypeDef filter;
+
+	filter.FilterActivation = CAN_FILTER_ENABLE;
+	filter.FilterBank = 0;
+	filter.FilterFIFOAssignment = CAN_FILTER_FIFO0;
+	filter.FilterIdHigh = 0;//disable filtering for now.
+	filter.FilterMaskIdHigh = 0;
+	filter.FilterIdLow = 0;
+	filter.FilterMaskIdLow = 0;
+	filter.FilterMode = CAN_FILTERMODE_IDMASK;
+	filter.FilterScale = CAN_FILTERSCALE_32BIT;
+	filter.SlaveStartFilterBank = 14;
+
+	HAL_CAN_ConfigFilter(obj->hcan, &filter);
+	HAL_CAN_Start(obj->hcan);//Restart/Start CAN.
+#endif
+
+	receiversCount++;
+	CANObj** temp = receivers;
+	receivers = malloc(sizeof(CANObj*) * receiversCount);
+
+	for (uint8_t i = 0; i < receiversCount - 1; i++)
+	{
+		receivers[i] = temp[i];
+	}
+
+	if (temp != NULL)
+		free(temp);
+}
+
+/**
+  * @brief  Interrupt triggered on packet recieve.
+  * @note   This will check for a valid packet and if it is valid will store
+  * 		the value in the respective parameter area.
+  * @param  hcan, this is automatically passed on interrupt.
+  * @retval none.
+  */
+#if CAN_MODE == CAN_MODE_FD
+void HAL_FDCAN_RxFifo0Callback(CAN_HANDLER *hcan, uint32_t fifo)
+{
+	uint8_t data[8];
+	FDCAN_RxHeaderTypeDef header;
+
+	if (HAL_FDCAN_GetRxMessage(hcan, FDCAN_RX_FIFO0, &header, data) != HAL_OK)
+		return;
+#else
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
+{
+	uint8_t data[8];
+	CAN_RxHeaderTypeDef header;
+
+	if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &header, data) != HAL_OK)
+		return;
+#endif
+	int16_t currentReceiver = -1;
+	for (uint8_t i = 0; i < receiversCount && currentReceiver == -1; i++)
+	{
+		if (header.Identifier >= receivers[i]->id && header.Identifier <= receivers[i]->id + PARAM_SIZE)
+			currentReceiver = i;
+	}
+
+	if (currentReceiver != -1)
+	{
+		memcpy(receivers[currentReceiver]->packets[header.Identifier - receivers[currentReceiver]->id], data, CAN_PACKETS_SIZE[header.Identifier - receivers[currentReceiver]->id]);
+	}
+}
+
+/**
+  * @brief  Add a packet type to the tx maibox to be send.
+  * @note   SMOCO can must be initialized before use.
+  * @param  hcan, preinitialize CAN handle type def.
+  * @param  p, SMOCO_PACKET_TYPE containing the packet you want to send.
+  * @retval none.
+  */
+void smocoPushTXBuffer(CANObj* can, SMOCO_PACKET_TYPE p)
+{
+#if CAN_MODE == CAN_MODE_FD
+	FDCAN_TxHeaderTypeDef header;
+	uint8_t data[8] = {0};
+
+	header.IdType = FDCAN_STANDARD_ID;
+	header.Identifier = CAN_ID + p;
+	header.BitRateSwitch = FDCAN_BRS_OFF;
+	header.TxFrameType = FDCAN_DATA_FRAME;
+	header.DataLength = CAN_PACKETS_SIZE[p];
+	header.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
+	header.FDFormat = FDCAN_CLASSIC_CAN;
+	header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+	header.MessageMarker = 0;
+
+	memcpy(data, can->packets[p], CAN_PACKETS_SIZE[p]);
+
+	HAL_FDCAN_AddMessageToTxFifoQ(can->hcan, &header, data);
+#else
+	CAN_TxHeaderTypeDef header;
+	uint8_t data[8] = {0};
+	uint32_t mailbox;
+
+	header.IDE = CAN_ID_STD;
+	header.StdId = CAN_ID + p;
+	header.RTR = CAN_RTR_DATA;
+	header.DLC = CAN_PACKETS_SIZE[p];
+
+	memcpy(data, can->packets[p], CAN_PACKETS_SIZE[p]);
+
+	HAL_CAN_AddTxMessage(can->hcan, &header, data, &mailbox);
+#endif
+}
+
+
+void INIT_PACKET_ORG(CANObj* can)
+{
+
+	can->packets[SMOCO_PVC] = (uint8_t*)&(can->params.rPosition);
+	can->packets[SMOCO_TARGET_POSITION] = (uint8_t*)&(can->params.feedForwardP);
+	can->packets[SMOCO_TARGET_VELOCITY] = (uint8_t*)&(can->params.feedForwardV);
+	can->packets[SMOCO_TARGET_CURRENT] = (uint8_t*)&(can->params.feedForwardC);
+
+	can->packets[SMOCO_PI] = (uint8_t*)&(can->params.p);
+	can->packets[SMOCO_D] = (uint8_t*)&(can->params.d);
+
+	can->packets[SMOCO_LIMIT_ENABLE] = (uint8_t*)&(can->params.le);
+	can->packets[SMOCO_LIMIT_POSITIONS] = (uint8_t*)&(can->params.alim);
+
+	can->packets[SMOCO_RAMP] = (uint8_t*)&(can->params.rampRate);
+	can->packets[SMOCO_DUTY_RANGE] = (uint8_t*)&(can->params.fwdMax);
+	can->packets[SMOCO_DUTY] = (uint8_t*)&(can->params.dutyCycle);
+
+	can->packets[SMOCO_CALIBRATE] = (uint8_t*)&(can->params.calibrationDutyCycle);
+
+}
