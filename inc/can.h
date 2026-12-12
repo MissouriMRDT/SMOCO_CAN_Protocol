@@ -16,6 +16,11 @@
 #define CAN_HANDLER CAN_HandleTypeDef
 #endif
 
+#define ON_SMOCO_PERMS 0b111111111110
+#define OFF_SMOCO_PERMS 0b000000000001
+
+#define WRITE_PERMS OFF_SMOCO_PERMS
+
 #define CAN_ID 0
 #define PARAM_SIZE 12
 

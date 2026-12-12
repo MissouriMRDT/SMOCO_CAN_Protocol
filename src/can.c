@@ -86,10 +86,12 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
 			currentReceiver = i;
 	}
 
-	if (currentReceiver != -1)
-	{
-		memcpy(receivers[currentReceiver]->packets[header.Identifier - receivers[currentReceiver]->id], data, CAN_PACKETS_SIZE[header.Identifier - receivers[currentReceiver]->id]);
-	}
+	uint8_t packetNum = header.Identifier - receivers[currentReceiver]->id;
+
+	if (currentReceiver != -1 && ((1 << currentReceiver) & WRITE_PERMS))
+		memcpy(receivers[currentReceiver]->packets[packetNum], data, CAN_PACKETS_SIZE[packetNum]);
+	else if (currentReceiver != -1)
+		smocoPushTXBuffer(receivers[currentReceiver], packetNum);
 }
 
 /**
