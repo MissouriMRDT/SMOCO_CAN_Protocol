@@ -16,6 +16,7 @@ void initCan(CANObj* obj)
 #if CAN_MODE == CAN_MODE_FD
 	FDCAN_FilterTypeDef filter;
 
+	filter.IdType = FDCAN_STANDARD_ID;
 	filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
 	filter.FilterIndex = 0;
 	filter.FilterID1 = 0;//disable filtering for now.
@@ -23,7 +24,11 @@ void initCan(CANObj* obj)
 	filter.FilterType = FDCAN_FILTER_MASK;
 
 	HAL_FDCAN_ConfigFilter(obj->hcan, &filter);
+	HAL_FDCAN_ConfigGlobalFilter(obj->hcan, FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_FILTER_REJECT, FDCAN_FILTER_REJECT);
 	HAL_FDCAN_Start(obj->hcan);//Restart/Start CAN.
+	HAL_FDCAN_ActivateNotification(obj->hcan, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0U);
+	HAL_NVIC_SetPriority(FDCAN1_IT0_IRQn, 0, 0);
+	HAL_NVIC_EnableIRQ(FDCAN1_IT0_IRQn);
 #else
 	CAN_FilterTypeDef filter;
 
@@ -51,9 +56,12 @@ void initCan(CANObj* obj)
 		receivers[i] = temp[i];
 	}
 
+	receivers[receiversCount - 1] = obj;
+
 	if (temp != NULL)
 		free(temp);
 }
+
 
 /**
   * @brief  Interrupt triggered on packet recieve.
@@ -79,6 +87,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
 	if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &header, data) != HAL_OK)
 		return;
 #endif
+
 	int16_t currentReceiver = -1;
 	for (uint8_t i = 0; i < receiversCount && currentReceiver == -1; i++)
 	{
@@ -86,12 +95,15 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
 			currentReceiver = i;
 	}
 
-	uint8_t packetNum = header.Identifier - receivers[currentReceiver]->id;
+	if (currentReceiver != -1)
+	{
+		uint8_t packetNum = header.Identifier - receivers[currentReceiver]->id;
 
-	if (currentReceiver != -1 && ((1 << currentReceiver) & WRITE_PERMS))
-		memcpy(receivers[currentReceiver]->packets[packetNum], data, CAN_PACKETS_SIZE[packetNum]);
-	else if (currentReceiver != -1)
-		smocoPushTXBuffer(receivers[currentReceiver], packetNum);
+		if (currentReceiver != -1 && ((1 << packetNum) & WRITE_PERMS))
+			memcpy(receivers[currentReceiver]->packets[packetNum], data, CAN_PACKETS_SIZE[packetNum]);
+		//else if (currentReceiver != -1)
+			//smocoPushTXBuffer(receivers[currentReceiver], packetNum);
+	}
 }
 
 /**
@@ -108,17 +120,18 @@ void smocoPushTXBuffer(CANObj* can, SMOCO_PACKET_TYPE p)
 	uint8_t data[8] = {0};
 
 	header.IdType = FDCAN_STANDARD_ID;
-	header.Identifier = CAN_ID + p;
+	header.Identifier = can->id + p;
 	header.BitRateSwitch = FDCAN_BRS_OFF;
 	header.TxFrameType = FDCAN_DATA_FRAME;
 	header.DataLength = CAN_PACKETS_SIZE[p];
 	header.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
 	header.FDFormat = FDCAN_CLASSIC_CAN;
-	header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+	header.TxEventFifoControl = FDCAN_STORE_TX_EVENTS;
 	header.MessageMarker = 0;
 
 	memcpy(data, can->packets[p], CAN_PACKETS_SIZE[p]);
 
+	while(HAL_FDCAN_GetTxFifoFreeLevel(can->hcan) == 0);
 	HAL_FDCAN_AddMessageToTxFifoQ(can->hcan, &header, data);
 #else
 	CAN_TxHeaderTypeDef header;
