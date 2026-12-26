@@ -9,7 +9,7 @@
 #define CAN_MODE_COMMON 0
 #define CAN_MODE_FD 1
 
-#define CAN_MODE CAN_MODE_FD//change this to set canmode
+#define CAN_MODE CAN_MODE_COMMON//change this to set canmode
 #if CAN_MODE == CAN_MODE_FD
 #define CAN_HANDLER FDCAN_HandleTypeDef
 #else
@@ -62,6 +62,8 @@ typedef union __attribute__((__packed__))
 
 		int16_t feedForwardC;
 		int16_t tCurrent;
+
+		uint32_t ping;
 	};
 	struct __attribute__((__packed__))
 	{
@@ -70,19 +72,13 @@ typedef union __attribute__((__packed__))
 } CANd;
 
 
-typedef struct __attribute__((__packed__))
-{
-	DEVICE_TYPE deviceType;
-	uint32_t writePerms;
-	uint8_t id;
-	CANd params;
-	CAN_HANDLER* hcan;
-	uint8_t* packets[PARAM_SIZE];
-	void (*rxCallback)(PACKET_TYPE) = NULL;
-} CANObj;
+typedef enum {
+	SMOCO,
+	SMOCO_CONTROLLER,
+	BLOJO,
+	BLOJO_CONTROLLER
+} DEVICE_TYPE;
 
-static uint8_t receiversCount = 0;
-static CANObj** receivers;
 
 typedef enum {
 	SMOCO_PVC = 0,
@@ -108,15 +104,24 @@ typedef enum {
 	SMOCO_DUTY = 10,
 	BLOJO_DUTY = 10,
 	SMOCO_CALIBRATE = 11,
-	BLOJO_CALIBRATE = 11
+	BLOJO_CALIBRATE = 11,
+	SMOCO_PING = 12
 } PACKET_TYPE;
 
-typedef enum {
-	SMOCO,
-	SMOCO_CONTROLLER,
-	BLOJO,
-	BLOJO_CONTROLLER
-} DEVICE_TYPE;
+
+typedef struct __attribute__((__packed__))
+{
+	DEVICE_TYPE deviceType;
+	uint32_t writePerms;
+	uint8_t id;
+	CANd params;
+	CAN_HANDLER* hcan;
+	uint8_t* packets[PARAM_SIZE];
+	void (*rxCallback)(PACKET_TYPE);
+} CANObj;
+
+static uint8_t receiversCount = 0;
+static CANObj** receivers;
 
 static const uint32_t WRITE_PERMS[4] = 
 {
@@ -124,9 +129,9 @@ static const uint32_t WRITE_PERMS[4] =
 	0b100000000000,
 	0b0,
 	0b0
-}
+};
 
-static const uint8_t CAN_PACKETS_SIZE[PARAM_SIZE] =
+const static uint8_t CAN_PACKETS_SIZE[PARAM_SIZE] =
 {
 	7,
 	6,
@@ -143,13 +148,15 @@ static const uint8_t CAN_PACKETS_SIZE[PARAM_SIZE] =
 	8,
 	2,
 
-	6
+	6, 
+	
+	8
 };
 
 void initPacketOrg(CANObj* can);
-void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE) = NULL);
+void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE));
 void setRXCallback(CANObj* obj, void (*rxCallback)(PACKET_TYPE));
 void HAL_CAN_RxFifo0MsgPendingCallback();
-void smocoPushTXBuffer(CANObj* can, SMOCO_PACKET_TYPE p);
+void smocoPushTXBuffer(CANObj* can, PACKET_TYPE p);
 
 #endif

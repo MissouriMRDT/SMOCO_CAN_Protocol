@@ -9,7 +9,7 @@
   * 		pregenerated stm initialization function.
   * @retval none
   */
-void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE) = NULL)
+void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE))
 {
 	obj->deviceType = d;
 	obj->rxCallback = rxCallback;
@@ -101,22 +101,30 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
 	int16_t currentReceiver = -1;
 	for (uint8_t i = 0; i < receiversCount && currentReceiver == -1; i++)
 	{
-		if (header.Identifier >= receivers[i]->id && header.Identifier <= receivers[i]->id + PARAM_SIZE)
+		if (
+#if CAN_MODE == CAN_MODE_FD
+			header.Identifier >= receivers[i]->id && header.Identifier <= receivers[i]->id + PARAM_SIZE)
+#elif CAN_MODE == CAN_MODE_COMMON
+			header.StdId >= receivers[i]->id && header.StdId <= receivers[i]->id + PARAM_SIZE)
+#endif
 			currentReceiver = i;
 	}
 
 	if (currentReceiver != -1)
 	{
+#if CAN_MODE == CAN_MODE_FD
 		uint8_t packetNum = header.Identifier - receivers[currentReceiver]->id;
-
-		if (currentReceiver != -1 && ((1 << packetNum) & WRITE_PERMS))
+#elif CAN_MODE == CAN_MODE_COMMON
+		uint8_t packetNum = header.StdId - receivers[currentReceiver]->id;
+#endif
+		if (currentReceiver != -1 && ((1 << packetNum) & receivers[currentReceiver]->writePerms))
 			memcpy(receivers[currentReceiver]->packets[packetNum], data, CAN_PACKETS_SIZE[packetNum]);
 		else if (currentReceiver != -1)
 			smocoPushTXBuffer(receivers[currentReceiver], packetNum);
-	}
 
-	if (receivers[currentReceiver]->rxCallback != NULL)
-		receivers[currentReceiver]->rxCallback();
+		if (receivers[currentReceiver]->rxCallback != NULL)
+			receivers[currentReceiver]->rxCallback(packetNum);
+	}
 }
 
 /**
@@ -165,22 +173,29 @@ void smocoPushTXBuffer(CANObj* can, PACKET_TYPE p)
 
 void initPacketOrg(CANObj* can)
 {
+	if (can->deviceType == BLOJO || can->deviceType == BLOJO_CONTROLLER)
+	{
 
-	can->packets[SMOCO_PVC] = (uint8_t*)&(can->params.rPosition);
-	can->packets[SMOCO_TARGET_POSITION] = (uint8_t*)&(can->params.feedForwardP);
-	can->packets[SMOCO_TARGET_VELOCITY] = (uint8_t*)&(can->params.feedForwardV);
-	can->packets[SMOCO_TARGET_CURRENT] = (uint8_t*)&(can->params.feedForwardC);
+	}
+	else
+	{
+		can->packets[SMOCO_PVC] = (uint8_t*)&(can->params.rPosition);
+		can->packets[SMOCO_TARGET_POSITION] = (uint8_t*)&(can->params.feedForwardP);
+		can->packets[SMOCO_TARGET_VELOCITY] = (uint8_t*)&(can->params.feedForwardV);
+		can->packets[SMOCO_TARGET_CURRENT] = (uint8_t*)&(can->params.feedForwardC);
 
-	can->packets[SMOCO_PI] = (uint8_t*)&(can->params.p);
-	can->packets[SMOCO_D] = (uint8_t*)&(can->params.d);
+		can->packets[SMOCO_PI] = (uint8_t*)&(can->params.p);
+		can->packets[SMOCO_D] = (uint8_t*)&(can->params.d);
 
-	can->packets[SMOCO_LIMIT_ENABLE] = (uint8_t*)&(can->params.le);
-	can->packets[SMOCO_LIMIT_POSITIONS] = (uint8_t*)&(can->params.alim);
+		can->packets[SMOCO_LIMIT_ENABLE] = (uint8_t*)&(can->params.le);
+		can->packets[SMOCO_LIMIT_POSITIONS] = (uint8_t*)&(can->params.alim);
 
-	can->packets[SMOCO_RAMP] = (uint8_t*)&(can->params.rampRate);
-	can->packets[SMOCO_DUTY_RANGE] = (uint8_t*)&(can->params.fwdMax);
-	can->packets[SMOCO_DUTY] = (uint8_t*)&(can->params.dutyCycle);
+		can->packets[SMOCO_RAMP] = (uint8_t*)&(can->params.rampRate);
+		can->packets[SMOCO_DUTY_RANGE] = (uint8_t*)&(can->params.fwdMax);
+		can->packets[SMOCO_DUTY] = (uint8_t*)&(can->params.dutyCycle);
 
-	can->packets[SMOCO_CALIBRATE] = (uint8_t*)&(can->params.calibrationDutyCycle);
-
+		can->packets[SMOCO_CALIBRATE] = (uint8_t*)&(can->params.calibrationDutyCycle);
+		
+		can->packets[SMOCO_PING] = (uint8_t*)&(can->params.ping);
+	}
 }
