@@ -9,9 +9,13 @@
   * 		pregenerated stm initialization function.
   * @retval none
   */
-void initCan(CANObj* obj)
+void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE) = NULL)
 {
-	INIT_PACKET_ORG(obj);//this is needed to write the data from the packets.
+	obj->deviceType = d;
+	obj->rxCallback = rxCallback;
+	obj->writePerms = WRITE_PERMS[d];
+
+	initPacketOrg(obj);//this is needed to write the data from the packets.
 
 #if CAN_MODE == CAN_MODE_FD
 	FDCAN_FilterTypeDef filter;
@@ -63,6 +67,12 @@ void initCan(CANObj* obj)
 }
 
 
+void setRXCallback(CANObj* obj, void (*rxCallback)(PACKET_TYPE))
+{
+	obj->rxCallback = rxCallback;
+}
+
+
 /**
   * @brief  Interrupt triggered on packet recieve.
   * @note   This will check for a valid packet and if it is valid will store
@@ -101,9 +111,12 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
 
 		if (currentReceiver != -1 && ((1 << packetNum) & WRITE_PERMS))
 			memcpy(receivers[currentReceiver]->packets[packetNum], data, CAN_PACKETS_SIZE[packetNum]);
-		//else if (currentReceiver != -1)
-			//smocoPushTXBuffer(receivers[currentReceiver], packetNum);
+		else if (currentReceiver != -1)
+			smocoPushTXBuffer(receivers[currentReceiver], packetNum);
 	}
+
+	if (receivers[currentReceiver]->rxCallback != NULL)
+		receivers[currentReceiver]->rxCallback();
 }
 
 /**
@@ -113,7 +126,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HANDLER *hcan)
   * @param  p, SMOCO_PACKET_TYPE containing the packet you want to send.
   * @retval none.
   */
-void smocoPushTXBuffer(CANObj* can, SMOCO_PACKET_TYPE p)
+void smocoPushTXBuffer(CANObj* can, PACKET_TYPE p)
 {
 #if CAN_MODE == CAN_MODE_FD
 	FDCAN_TxHeaderTypeDef header;
@@ -150,7 +163,7 @@ void smocoPushTXBuffer(CANObj* can, SMOCO_PACKET_TYPE p)
 }
 
 
-void INIT_PACKET_ORG(CANObj* can)
+void initPacketOrg(CANObj* can)
 {
 
 	can->packets[SMOCO_PVC] = (uint8_t*)&(can->params.rPosition);
