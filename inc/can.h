@@ -21,7 +21,6 @@
 #define ON_BLOJO_PERMS 0b0
 #define OFF_BLOJO_PERMS 0b0
 
-#define CAN_ID 0
 #define PARAM_SIZE 12
 
 typedef union __attribute__((__packed__))
@@ -154,7 +153,7 @@ const static uint8_t CAN_PACKETS_SIZE[PARAM_SIZE] =
 };
 
 void initPacketOrg(CANObj* can);
-void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE));
+void initCan(CANObj* obj, uint8_t id, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE));
 void setRXCallback(CANObj* obj, void (*rxCallback)(PACKET_TYPE));
 void HAL_CAN_RxFifo0MsgPendingCallback();
 void smocoPushTXBuffer(CANObj* can, PACKET_TYPE p);

@@ -9,11 +9,12 @@
   * 		pregenerated stm initialization function.
   * @retval none
   */
-void initCan(CANObj* obj, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE))
+void initCan(CANObj* obj, uint8_t id, DEVICE_TYPE d, void (*rxCallback)(PACKET_TYPE))
 {
 	obj->deviceType = d;
 	obj->rxCallback = rxCallback;
 	obj->writePerms = WRITE_PERMS[d];
+	obj->id = id;
 
 	initPacketOrg(obj);//this is needed to write the data from the packets.
 
